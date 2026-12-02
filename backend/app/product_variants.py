@@ -201,11 +201,14 @@ def build_product_variants(product: dict, collections: list[dict] | tuple[dict, 
             images = parent_media
         explicit_availability = str(raw.get("availabilityStatus") or "").strip().upper()
         variant_status = _variant_status(raw.get("status"), "inactive" if explicit_availability == "NO_STOCK" else default_status)
+        variant_metadata = dict(raw.get("metadata") or {}) if isinstance(raw.get("metadata"), dict) else {}
         variants.append({
             "id": identifier,
-            "sku": make_variant_sku(prefix, code, colour),
-            "colour": colour,
-            "colourSlug": slug.lower(),
+            "sku": variant_metadata.get("colourIdentitySku") or make_variant_sku(prefix, code, colour),
+            "colour": str(raw.get("colour") or colour),
+            "colorHex": raw.get("colorHex"),
+            "colourRevision": raw.get("colourRevision", 0),
+            "colourSlug": str(raw.get("colourSlug") or slug.lower()),
             "images": images,
             "imageMeta": image_meta,
             "status": variant_status,
@@ -286,7 +289,9 @@ def public_variant_view(variant: dict, *, parent_price=None, media_limit: int | 
     return {
         "id": str(variant.get("id") or ""),
         "sku": str(variant.get("sku") or ""),
-        "colour": normalise_colour(variant.get("colour")),
+        "colour": str(variant.get("colour") or ""),
+        "colorHex": variant.get("colorHex"),
+        "colourRevision": variant.get("colourRevision", 0),
         "colourSlug": str(variant.get("colourSlug") or ""),
         "images": images,
         "imageMeta": image_meta,

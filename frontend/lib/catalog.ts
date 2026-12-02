@@ -29,6 +29,8 @@ export type CatalogProductVariant = {
   id: string;
   sku: string;
   colour: string;
+  colorHex?: string;
+  colourRevision?: number;
   colourSlug: string;
   images: string[];
   imageMeta?: Array<{ id?: string; permalink?: string; renderUrl?: string; alt_text?: string; is_primary?: boolean; is_hover?: boolean; position?: number }>;

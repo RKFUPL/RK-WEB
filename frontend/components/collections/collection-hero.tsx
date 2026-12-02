@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { CollectionHeroConfig, ManagedCollection } from '@/lib/catalog';
@@ -10,8 +10,6 @@ type CollectionHeroProps = {
   collection: Pick<ManagedCollection, 'name' | 'description' | 'season' | 'year' | 'designerNote' | 'collectionNumber' | 'location' | 'campaignInformation'>;
   hero: CollectionHeroConfig;
   titleStyle?: CSSProperties;
-  ctaHref?: string;
-  ctaLabel?: string;
   onProductsClick?: () => void;
 };
 
@@ -103,7 +101,7 @@ function Metadata({ collection, inverse }: { collection: CollectionHeroProps['co
   </dl>;
 }
 
-function HeroCopy({ collection, hero, titleStyle, ctaHref, ctaLabel = 'VIEW LOOKBOOK', onProductsClick }: CollectionHeroProps) {
+function HeroCopy({ collection, hero, titleStyle, onProductsClick }: CollectionHeroProps) {
   const inverse = hero.textTheme !== 'dark';
   const featureTitle = hero.titleScale === 'feature';
 
@@ -119,12 +117,6 @@ function HeroCopy({ collection, hero, titleStyle, ctaHref, ctaLabel = 'VIEW LOOK
     {collection.designerNote ? <p className={`mt-3 max-w-lg font-display text-lg italic leading-6 ${inverse ? 'text-white/72' : 'text-[#211d19]/65'}`}>{collection.designerNote}</p> : null}
     <Metadata collection={collection} inverse={inverse} />
     <div className="collection-campaign-actions">
-      <a href="/collections" className={`collection-campaign-button collection-campaign-button--secondary ${inverse ? 'collection-campaign-button--light' : 'collection-campaign-button--dark'}`}>
-        TO COLLECTION <ArrowLeft aria-hidden="true" size={14} strokeWidth={1.5} />
-      </a>
-      {ctaHref ? <a href={ctaHref} target={ctaHref.startsWith('http') ? '_blank' : undefined} rel={ctaHref.startsWith('http') ? 'noopener noreferrer' : undefined} className="collection-campaign-button collection-campaign-button--primary">
-        {ctaLabel} <ArrowUpRight aria-hidden="true" size={14} strokeWidth={1.5} />
-      </a> : null}
       {onProductsClick ? <button type="button" onClick={onProductsClick} className={`collection-campaign-button collection-campaign-button--secondary ${inverse ? 'collection-campaign-button--light' : 'collection-campaign-button--dark'}`}>
         VIEW PRODUCTS <ArrowDown aria-hidden="true" size={14} strokeWidth={1.5} />
       </button> : null}
@@ -132,7 +124,7 @@ function HeroCopy({ collection, hero, titleStyle, ctaHref, ctaLabel = 'VIEW LOOK
   </motion.div>;
 }
 
-export function CollectionHero({ collection, hero, titleStyle, ctaHref, onProductsClick }: CollectionHeroProps) {
+export function CollectionHero({ collection, hero, titleStyle, onProductsClick }: CollectionHeroProps) {
   const textPosition = hero.textPosition || 'left';
   const textTheme = hero.textTheme || 'light';
 
@@ -147,7 +139,7 @@ export function CollectionHero({ collection, hero, titleStyle, ctaHref, onProduc
     </motion.div>
     <div className="collection-campaign-hero__scrim" aria-hidden="true" />
     <div className={`collection-campaign-hero__content ${textPosition === 'right' ? 'justify-end' : 'justify-start'}`}>
-      <HeroCopy collection={collection} hero={hero} titleStyle={titleStyle} ctaHref={ctaHref} onProductsClick={onProductsClick} />
+      <HeroCopy collection={collection} hero={hero} titleStyle={titleStyle} onProductsClick={onProductsClick} />
     </div>
   </section>;
 }

@@ -327,6 +327,7 @@ test('admin creates and edits optional attributes through the existing API and s
 });
 
 test('adding a colour keeps the product drawer and media gallery selected after authoritative read-back', async ({ page }) => {
+  await page.route('**/*blue*.svg', route => route.fulfill({contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#235A9F"/></svg>'}));
   await page.addInitScript(() => localStorage.setItem('rk_access_token', 'mock-admin-token'));
   const managedProduct = { ...product, id: 'managed-piece', name: 'Managed piece', sku: 'RK-MANAGED', variants: [variant('blue', 'BLUE', 12000)] };
   const variants = [...managedProduct.variants];
@@ -693,3 +694,12 @@ test.describe('hover-only chat on touch screens', () => {
     });
   }
 });
+
+for (const [name, hex, rgb] of [['Nairika','#E50078','rgb(229, 0, 120)'],['Ruhika','#FF3FA1','rgb(255, 63, 161)']]) {
+  test(`${name} uses its own Hot Pink swatch`, async ({page}) => {
+    await mockStorefront(page, {...product, name, variants:[{...variant('pink','Hot Pink',1000),colorHex:hex}]});
+    await page.goto('/products/swatch-test');
+    const swatch = page.getByRole('radio',{name:'HOT PINK',exact:true}).locator('..').locator('span');
+    await expect(swatch).toHaveCSS('background-color',rgb);
+  });
+}

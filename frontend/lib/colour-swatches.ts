@@ -14,7 +14,8 @@ export function isHexColour(value: unknown): value is string {
   return /^#[0-9A-Fa-f]{6}$/.test(String(value ?? '').trim());
 }
 
-export function colourSwatchValue(value: unknown, custom: Record<string, string> = {}): string | undefined {
+export function colourSwatchValue(value: unknown, custom: Record<string, string> = {}, productHex?: string): string | undefined {
+  if (isHexColour(productHex)) return productHex.toUpperCase();
   const name = normalizeColourSwatchName(value);
   const customValue = custom[name];
   return isHexColour(customValue) ? customValue.toUpperCase() : PRESET_COLOUR_SWATCHES[name];

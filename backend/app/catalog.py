@@ -1469,7 +1469,7 @@ def product_card_view(product: dict, *, display_order: int | None = None, media_
     for variant in variants:
         card_variant = {
             key: variant[key]
-            for key in ("id", "sku", "colour", "colourSlug", "images", "imageMeta", "status", "availabilityStatus", "price", "currency", "stock")
+            for key in ("id", "sku", "colour", "colorHex", "colourRevision", "colourSlug", "images", "imageMeta", "status", "availabilityStatus", "price", "currency", "stock")
             if key in variant
         }
         if variant is selected_variant:

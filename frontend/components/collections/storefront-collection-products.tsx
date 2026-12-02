@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CollectionProductCard } from '@/components/collections/collection-product-card';
 import { normalizeColour, productColours, productHasColour, sortStorefrontCollectionProducts, type CatalogProduct, type ManagedCollection, type ProductAvailability } from '@/lib/catalog';
@@ -16,10 +16,11 @@ function unique(values: Array<string | undefined>) {
   return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))].sort();
 }
 
-export function StorefrontCollectionProducts({ collection, loading = false, error = '', productHref }: {
+export function StorefrontCollectionProducts({ collection, loading = false, error = '', productHref, lookbookHref }: {
   collection: (ManagedCollection & { products: CatalogProduct[] }) | null;
   loading?: boolean;
   error?: string;
+  lookbookHref?: string;
   productHref?: (product: CatalogProduct) => string;
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -59,15 +60,21 @@ export function StorefrontCollectionProducts({ collection, loading = false, erro
 
   return <section id="collection-products" className="scroll-mt-28 border-t border-black/10 bg-ivory px-4 pb-20 pt-12 text-charcoal dark:border-white/10 sm:px-8 sm:pb-20 sm:pt-14 lg:scroll-mt-32 lg:px-12 lg:pb-24 lg:pt-16">
     <div className="mx-auto max-w-[100rem]">
-      <div className="flex flex-col justify-between gap-8 border-b border-black/12 pb-7 dark:border-white/15 md:flex-row md:items-end">
+      <div data-testid="collection-toolbar" className="relative flex flex-col justify-between gap-8 border-b border-black/12 pb-7 dark:border-white/15 md:flex-row md:items-end">
         <div>
           <p className="text-[0.58rem] uppercase tracking-[0.38em] text-gold">The collection</p>
           <h2 className="mt-3 font-display text-4xl leading-none sm:text-5xl">{collection?.name || 'Collection'}</h2>
           <p className="mt-3 text-[0.58rem] uppercase tracking-[0.3em] text-charcoal/48">{totalPieces} {totalPieces === 1 ? 'piece' : 'pieces'}</p>
         </div>
+        <div className="flex flex-col items-start gap-4 md:items-end">
+          <nav aria-label="Collection navigation" className="flex flex-wrap gap-2 md:absolute md:right-0 md:top-0">
+            <a href="/collections" className="inline-flex min-h-8 cursor-pointer items-center gap-2 border border-charcoal/20 bg-transparent px-3 py-1.5 text-[10px] tracking-[.08em] transition hover:border-gold hover:text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"><ArrowLeft size={12} aria-hidden="true"/>Back to Collections</a>
+            {lookbookHref ? <a href={lookbookHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 cursor-pointer items-center gap-2 border border-charcoal/20 bg-transparent px-3 py-1.5 text-[10px] tracking-[.08em] transition hover:border-gold hover:text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">View Lookbook<ArrowUpRight size={12} aria-hidden="true"/></a> : null}
+          </nav>
         <div className="flex items-center gap-6 md:justify-end">
           <button type="button" onClick={() => setFiltersOpen((current) => !current)} className="inline-flex items-center gap-2 text-[0.6rem] uppercase tracking-[0.27em] transition hover:text-gold"><SlidersHorizontal size={14} strokeWidth={1.4} />Filter{activeFilterCount ? ` (${activeFilterCount})` : ''}</button>
           <label className="flex items-center gap-3 text-[0.6rem] uppercase tracking-[0.27em] text-charcoal/55">Sort by<select value={sort} onChange={(event) => setSort(event.target.value as SortOption)} className="border-0 bg-transparent py-2 text-[0.64rem] normal-case tracking-normal text-charcoal outline-none"><option value="featured">Featured</option><option value="newest">Newest</option><option value="price_asc">Price Low → High</option><option value="price_desc">Price High → Low</option></select></label>
+        </div>
         </div>
       </div>
 

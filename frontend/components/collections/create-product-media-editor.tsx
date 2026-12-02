@@ -12,6 +12,7 @@ type Props = {
   value: CatalogMedia[];
   onChange: (media: CatalogMedia[]) => void;
   token: () => string;
+  onSetColourHex: (variantId: string, hex: string) => void;
   onAddColour: (colour: string) => string | undefined;
   onRenameColour: (variantId: string, colour: string) => string | undefined;
   onRemoveColour: (variantId: string) => boolean;
@@ -40,7 +41,7 @@ function DraftMediaPreview({ url, label, token }: { url: string; label: string; 
   return <div className="grid h-full place-items-center px-5 text-center text-xs text-[#8a9098]">{failed ? "Preview unavailable. Check that this WorkDrive image is accessible." : "Loading secure preview…"}</div>;
 }
 
-export function CreateProductMediaEditor({ variants, value, onChange, token, onAddColour, onRenameColour, onRemoveColour }: Props) {
+export function CreateProductMediaEditor({ variants, value, onChange, token, onAddColour, onSetColourHex, onRenameColour, onRemoveColour }: Props) {
   const [variantId, setVariantId] = useState(variants[0]?.id || "");
   const [newColour, setNewColour] = useState("");
   const [newColourHex, setNewColourHex] = useState("");
@@ -70,17 +71,7 @@ export function CreateProductMediaEditor({ variants, value, onChange, token, onA
     setAddingColour(true);
     setError("");
     setVariantId(addedId);
-    if (newColourHex.trim()) {
-      try {
-        const response = await fetch(`${apiBaseUrl}/api/admin/colour-swatches`, { method: "PUT", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify({ colourSwatches: { [normalizeColourSwatchName(newColour)]: newColourHex.trim().toUpperCase() } }) });
-        if (!response.ok) throw new Error("Unable to save the colour swatch. The new colour was not kept.");
-      } catch (value) {
-        onRemoveColour(addedId);
-        setError(value instanceof Error ? value.message : "Unable to save the colour swatch. The new colour was not kept.");
-        setAddingColour(false);
-        return;
-      }
-    }
+    if (newColourHex.trim()) onSetColourHex(addedId, newColourHex.toUpperCase());
     setNewColour("");
     setNewColourHex("");
     setError("");

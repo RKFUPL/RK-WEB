@@ -977,7 +977,7 @@ export function ProductDetailPage({ productId, initialVariantId = "" }: { produc
                         <span
                           aria-hidden="true"
                           className="h-5 w-5 rounded-full border border-black/20 ring-offset-2 ring-offset-ivory transition peer-checked:ring-1 peer-checked:ring-charcoal peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-[5px] peer-focus-visible:outline-charcoal"
-                          style={{ backgroundColor: colourSwatchValue(variant.colour, colourSwatches) || "#b7aa99" }}
+                          style={{ backgroundColor: colourSwatchValue(variant.colour, colourSwatches, variant.colorHex) || "#b7aa99" }}
                         />
                       </label>
                     );

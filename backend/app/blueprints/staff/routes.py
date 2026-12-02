@@ -31,7 +31,7 @@ from ...rbac import current_user, database, effective_permissions, requireStaff
 from ...extensions import limiter
 from ...time_utils import json_value as serialize_json_value
 from ...product_administration import inventory_revision, configured_buckets, activation_errors, save_allocation
-from ...workdrive import WorkDriveFileNotFound, WorkDriveUnavailable, download_file, is_supported_permalink
+from ...workdrive import WorkDriveFileNotFound, WorkDriveUnavailable, download_file, file_id_from_permalink, external_share_id_from_permalink, is_supported_permalink
 
 staff_bp = Blueprint("staff", __name__)
 
@@ -367,6 +367,8 @@ def _document_view(document: dict, resource: str | None = None) -> dict:
                 "id": _json_value(variant.get("id")),
                 "sku": _json_value(variant.get("sku")),
                 "colour": _json_value(variant.get("colour")),
+                "colorHex": variant.get("colorHex"),
+                "colourRevision": variant.get("colourRevision", 0),
                 "status": _json_value(variant.get("status")),
                 "availabilityStatus": _json_value(variant.get("availabilityStatus")),
                 "stock": _json_value(variant.get("stock")),
@@ -569,7 +571,7 @@ def preview_collection_image():
     if not is_supported_permalink(source):
         return jsonify({"error": "Choose an approved WorkDrive file/share link."}), 400
     try:
-        downloaded = download_file(source, database(), prefer_preview=True)
+        downloaded = download_file(source, database(), prefer_preview=request.args.get("original") != "1")
     except WorkDriveFileNotFound:
         return jsonify({"error": "The WorkDrive image was not found."}), 404
     except WorkDriveUnavailable as error:
@@ -938,6 +940,13 @@ def create_resource(resource: str):
         except ValueError as error:
             return jsonify({"error": str(error)}), 400
         attributes = payload.get("attributes") if isinstance(payload.get("attributes"), dict) else {}
+        colour_options = payload.get("colourOptions", [])
+        if not isinstance(colour_options, list) or len(colour_options) > 100:
+            return jsonify(error="Invalid product colour options."), 400
+        import re
+        for option in colour_options:
+            if not isinstance(option, dict) or normalise_colour(option.get("colour")) not in [normalise_colour(c) for c in attributes.get("colors", [])] or not re.fullmatch(r"#[0-9a-fA-F]{6}", str(option.get("colorHex") or "")):
+                return jsonify(error="Invalid product colour HEX."), 400
         tax_inclusive = bool(payload.get("taxInclusive") or payload.get("mrpIncludesGst"))
         document = {**common, "name": name, "styleCode": str(payload.get("styleCode") or "").strip().upper(), "style": str(payload.get("style") or "").strip(), "sku": sku, "price": price, "taxInclusive": tax_inclusive, "mrpIncludesGst": tax_inclusive, "stock": total_stock, "unallocatedStock": unallocated_stock, "sizeInventoryConfigured": size_enabled, "sizeSystemEnabled": size_enabled, "sizeInventory": size_inventory, "status": status, "availability": availability, "currency": "INR", "category": str(payload.get("category") or "").strip(), "shortDescription": str(payload.get("shortDescription") or "").strip(), "description": str(payload.get("description") or "").strip(), "media": media[:12], "catalogMedia": catalog_media[:12], "attributes": attributes, "aiTryonEnabled": bool(payload.get("aiTryonEnabled", False)), "isActive": status != "archived"}
         if isinstance(payload.get("customSizeConfig"), dict):
@@ -1001,6 +1010,13 @@ def create_resource(resource: str):
     if resource == "products":
         _set_product_collections(db, document["_id"], requested_collections)
         document = sync_product_variants(db, document) or document
+        for variant in document.get("variants", []):
+            label = next((c for c in attributes.get("colors", []) if normalise_colour(c) == normalise_colour(variant.get("colour"))), variant.get("colour"))
+            variant["colour"] = label
+            option = next((c for c in colour_options if normalise_colour(c["colour"]) == normalise_colour(label)), None)
+            if option:
+                variant["colorHex"] = option["colorHex"].upper()
+        db.products.update_one({"_id": document["_id"]}, {"$set": {"variants": document["variants"]}})
         hydrated = _hydrate_created_variant_galleries(document)
         if hydrated.get("variants") != document.get("variants"):
             db.products.update_one({"_id": document["_id"]}, {"$set": {"variants": hydrated["variants"], "updatedAt": now}})
@@ -1321,7 +1337,7 @@ def _variant_gallery_payload(product, selected, requested_id):
             item["media_id"] = relationship_id
             if product.get("_id"):
                 item["renderUrl"] = f"/api/staff/products/{product['_id']}/media/{relationship_id}"
-    return {"id": selected_id, "sku": selected.get("sku"), "images": images, "imageMeta": image_meta}
+    return {"id": selected_id, "sku": selected.get("sku"), "colour": selected.get("colour"), "colorHex": selected.get("colorHex"), "colourRevision": selected.get("colourRevision", 0), "images": images, "imageMeta": image_meta}
 
 
 @staff_bp.post("/products/<product_id>/variants")
@@ -1335,6 +1351,12 @@ def create_product_variant(product_id: str):
         return jsonify({"error": "Invalid product id."}), 400
     payload = request.get_json(silent=True) or {}
     colour = normalise_colour(payload.get("colour"))
+    colour_label = str(payload.get("colour") or "")
+    hex_value = payload.get("colorHex")
+    if hex_value is not None:
+        import re
+        if not isinstance(hex_value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", hex_value):
+            return jsonify(error="HEX must use #RRGGBB."), 400
     if not colour:
         return jsonify({"error": "Enter a colour name."}), 400
     db = database()
@@ -1354,6 +1376,9 @@ def create_product_variant(product_id: str):
                 if str(item.get("id") or "") == existing_id
             )
             reactivated[existing_index]["status"] = "active"
+            if hex_value is not None:
+                reactivated[existing_index]["colorHex"] = hex_value.upper()
+                reactivated[existing_index]["colourRevision"] = existing.get("colourRevision", 0) + 1
             attributes = dict(product.get("attributes") or {})
             raw_colours = attributes.get("colors") if isinstance(attributes.get("colors"), list) else [attributes.get("color")]
             colours = [normalise_colour(value) for value in raw_colours if normalise_colour(value)]
@@ -1373,10 +1398,15 @@ def create_product_variant(product_id: str):
         }), 409
     attributes = dict(product.get("attributes") or {})
     colours = [normalise_colour(value) for value in (attributes.get("colors") if isinstance(attributes.get("colors"), list) else [attributes.get("color")]) if normalise_colour(value)]
-    attributes["colors"] = [*colours, colour]
+    attributes["colors"] = [*colours, colour_label]
     db.products.update_one({"_id": object_id}, {"$set": {"attributes": attributes}})
     updated = sync_product_variants(db, db.products.find_one({"_id": object_id}), force=True)
     created = next((item for item in updated.get("variants", []) if normalise_colour(item.get("colour")) == colour), None)
+    if created:
+        created["colour"] = colour_label
+        if hex_value is not None:
+            created["colorHex"] = hex_value.upper()
+        db.products.update_one({"_id": object_id}, {"$set": {"variants": updated["variants"]}})
     return jsonify({"item": _document_view(updated, "products"), "variant": created}), 201
 
 
@@ -1393,12 +1423,13 @@ def update_product_variant(product_id: str, variant_id: str):
     product = db.products.find_one({"_id": object_id})
     if not product:
         return jsonify({"error": "Product not found."}), 404
-    product = sync_product_variants(db, product) or product
+    payload = request.get_json(silent=True) or {}
+    if "colorHex" not in payload:
+        product = sync_product_variants(db, product) or product
     selected = find_variant(product, variant_id)
     if not selected:
         return jsonify({"error": "Variant not found."}), 404
 
-    payload = request.get_json(silent=True) or {}
     variants = [dict(item) for item in product.get("variants", []) if isinstance(item, dict)]
     selected_id = str(selected.get("id") or variant_id)
     index = next((position for position, item in enumerate(variants) if str(item.get("id") or "") == selected_id), None)
@@ -1406,6 +1437,29 @@ def update_product_variant(product_id: str, variant_id: str):
         return jsonify({"error": "Variant is no longer available. Reload the product and try again."}), 404
     original_variant = dict(variants[index])
     updated_variant = dict(original_variant)
+    if "colorHex" in payload:
+        if set(payload) - {"colorHex", "colour", "colourRevision"}:
+            return jsonify(error="Save colour details separately from gallery and inventory changes."), 400
+        import re
+        hex_value = str(payload.get("colorHex") or "").strip()
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", hex_value):
+            return jsonify(error="HEX must use #RRGGBB."), 400
+        if payload.get("colourRevision") != selected.get("colourRevision", 0):
+            return jsonify(error="Colour changed. Reload before saving."), 409
+        updated_variant["metadata"] = {**updated_variant.get("metadata", {}), "colourIdentitySku": original_variant.get("sku")}
+        updated_variant["colorHex"] = hex_value.upper()
+        updated_variant["colourRevision"] = selected.get("colourRevision", 0) + 1
+
+    if "colour" in payload:
+        label = str(payload.get("colour") or "")
+        if not label.strip() or len(label) > 100:
+            return jsonify(error="Enter a colour name up to 100 characters."), 400
+        if any(v.get("id") != selected_id and normalise_colour(v.get("colour")) == normalise_colour(label) for v in variants):
+            return jsonify(error="That colour already exists on this product."), 409
+        if "colorHex" not in payload:
+            return jsonify(error="Save the colour name with a valid HEX and revision."), 400
+        updated_variant["colour"] = label
+        updated_variant["metadata"] = {**updated_variant.get("metadata", {}), "colourIdentitySku": original_variant.get("sku")}
     if "status" in payload:
         status = str(payload.get("status") or "").strip().lower()
         if status not in VARIANT_STATUSES:
@@ -1486,12 +1540,18 @@ def update_product_variant(product_id: str, variant_id: str):
         ]
         if normalise_colour(attributes.get("color")).casefold() == removed_colour.casefold():
             attributes.pop("color", None)
+    if updated_variant.get("colour") != original_variant.get("colour"):
+        attributes["colors"] = [v.get("colour") for v in variants if v.get("status") != "remove"]
+        if normalise_colour(attributes.get("color")) == normalise_colour(original_variant.get("colour")):
+            attributes["color"] = updated_variant["colour"]
     before_product["catalogMedia"] = list(product.get("catalogMedia") or [])
-    after_product["catalogMedia"] = _sync_variant_media_catalog(product, variants)
+    after_product["catalogMedia"] = list(product.get("catalogMedia") or []) if "colorHex" in payload else _sync_variant_media_catalog(product, variants)
     update = {"variants": variants, "catalogMedia": after_product["catalogMedia"], "updatedAt": now, "updatedBy": actor["_id"]}
-    if updated_variant.get("status") == "remove":
+    if updated_variant.get("status") == "remove" or updated_variant.get("colour") != original_variant.get("colour"):
         update["attributes"] = attributes
-    db.products.update_one({"_id": object_id}, {"$set": update})
+    result = db.products.update_one({"_id": object_id, "variants": product.get("variants", []), "updatedAt": product.get("updatedAt")}, {"$set": update})
+    if not result.matched_count:
+        return jsonify(error="Product changed. Reload before saving."), 409
     if updated_variant.get("status") != selected.get("status"):
         db.variant_status_history.insert_one({
             "productId": object_id,
@@ -1502,8 +1562,12 @@ def update_product_variant(product_id: str, variant_id: str):
             "createdAt": now,
             "createdBy": actor["_id"],
         })
-    current = sync_product_variants(db, db.products.find_one({"_id": object_id}), force=True)
-    return jsonify({"item": _document_view(current, "products")}), 200
+    if "colorHex" in payload:
+        db.product_colour_history.insert_one({"productId": object_id, "variantId": selected_id, "before": {"colour": selected.get("colour"), "colorHex": selected.get("colorHex")}, "after": {"colour": updated_variant.get("colour"), "colorHex": updated_variant["colorHex"]}, "createdAt": now, "createdBy": actor["_id"]})
+        current = db.products.find_one({"_id": object_id})
+    else:
+        current = sync_product_variants(db, db.products.find_one({"_id": object_id}), force=True)
+    return jsonify({"item": _document_view(current, "products"), "variant": next((v for v in current["variants"] if v["id"] == selected_id), None)}), 200
 
 
 @staff_bp.get("/products/<product_id>/media/<media_id>")
@@ -1517,15 +1581,65 @@ def staff_product_media(product_id: str, media_id: str):
         return jsonify({"error": "Invalid product id."}), 400
     db = database()
     product = db.products.find_one({"_id": object_id})
-    media = next((item for item in (product or {}).get("catalogMedia") or [] if isinstance(item, dict) and _media_relationship_id(item) == media_id and str(item.get("provider") or "").lower() == "zoho_workdrive"), None)
+    sampling = request.args.get("sampling") == "1"
+    records = list((product or {}).get("catalogMedia") or [])
+    if sampling:
+        # Legacy variant records can predate catalogMedia relationships. Resolve
+        # only an identifier already attached to this product, never a caller URL.
+        for variant in (product or {}).get("variants") or []:
+            records.extend(variant.get("imageMeta") or [])
+            records.extend({"permalink": url} for url in variant.get("images") or [])
+    media = next((item for item in records if isinstance(item, dict)
+                 and (_media_relationship_id(item) == media_id or
+                      (sampling and file_id_from_permalink(str(item.get("permalink") or item.get("url") or "")) == media_id))
+                 and is_supported_permalink(str(item.get("permalink") or item.get("url") or ""))), None)
     if not media:
         return jsonify({"error": "Product media not found."}), 404
+    source = str(media.get("permalink") or media.get("url") or "")
+    resolution = "original" if (sampling or request.args.get("original") == "1") and not external_share_id_from_permalink(source) else "provider-preview"
     try:
-        downloaded = download_file(str(media.get("permalink") or ""), db, prefer_preview=True)
+        try:
+            downloaded = download_file(source, db, prefer_preview=resolution != "original")
+        except (WorkDriveUnavailable, WorkDriveFileNotFound):
+            if not sampling:
+                raise
+            # Same saved asset and same provider permissions as the visible gallery.
+            downloaded = download_file(source, db, prefer_preview=True)
+            resolution = "provider-preview"
+        if sampling and resolution == "original" and downloaded.response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() in {"", "application/octet-stream", "application/binary", "binary/octet-stream"}:
+            downloaded.response.close()
+            downloaded = download_file(source, db, prefer_preview=True)
+            resolution = "provider-preview"
     except WorkDriveFileNotFound:
-        return jsonify({"error": "Product media not found."}), 404
-    except WorkDriveUnavailable:
-        return jsonify({"error": "Product media is temporarily unavailable."}), 503
+        return jsonify({"error": "WorkDrive image was not found. The saved gallery is unchanged."}), 404
+    except WorkDriveUnavailable as error:
+        return jsonify({"error": f"WorkDrive image retrieval failed ({error.category}). The saved gallery is unchanged.", "category": error.category}), 503
+    if sampling:
+        limit = 32 * 1024 * 1024
+        provider_response = downloaded.response
+        try:
+            content_type = provider_response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if content_type not in {"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/bmp", "image/svg+xml"}:
+                return jsonify(error="WorkDrive source is not a supported photograph."), 422
+            declared_size = provider_response.headers.get("Content-Length")
+            if declared_size and int(declared_size) > limit:
+                return jsonify(error="WorkDrive photograph exceeds the 32 MB sampling limit."), 413
+            chunks = []
+            total = 0
+            for chunk in provider_response.iter_content(chunk_size=65536):
+                total += len(chunk)
+                if total > limit:
+                    return jsonify(error="WorkDrive photograph exceeds the 32 MB sampling limit."), 413
+                chunks.append(chunk)
+            response = Response(b"".join(chunks), content_type=content_type)
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-RK-Image-Resolution"] = resolution
+            return response
+        except (ValueError, OSError):
+            return jsonify(error="WorkDrive image bytes could not be read."), 503
+        finally:
+            provider_response.close()
     content_type = downloaded.response.headers.get("Content-Type", "application/octet-stream").split(";", 1)[0].strip()
     if not content_type.startswith("image/"):
         return jsonify({"error": "Product media is not an image."}), 422

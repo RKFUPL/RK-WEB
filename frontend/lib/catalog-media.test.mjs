@@ -197,7 +197,7 @@ test("collection management maps canonical active API variants to COLOR-WAYS and
   assert.deepEqual(productColours(productWithoutColours), []);
   assert.match(drawer, /CollectionColourWays/);
   assert.match(drawer, /COLOR-WAYS/);
-  assert.match(drawer, /colourSwatchValue\(colour, colourSwatches\) \|\| "#b7aa99"/);
+  assert.match(drawer, /colourSwatchValue\(colour, colourSwatches, product\.variants\?\.find\(v => v\.colour\.toUpperCase\(\) === colour\)\?\.colorHex\) \|\| "#b7aa99"/);
   assert.match(drawer, /tabIndex=\{0\}/);
   assert.match(drawer, /role="tooltip"/);
   assert.match(drawer, /: "—"/);

@@ -12,16 +12,16 @@ test("colour swatches use custom values before presets and neutral fallback othe
   assert.match(swatches, /customValue = custom\[name\]/);
   assert.match(swatches, /customValue.*PRESET_COLOUR_SWATCHES\[name\]/s);
   assert.match(swatches, /#\[0-9A-Fa-f\]\{6\}/);
-  assert.match(card, /colourSwatchValue\(variant\.colour, colourSwatches\) \|\| '#b7aa99'/);
+  assert.match(card, /colourSwatchValue\(variant\.colour, colourSwatches, variant\.colorHex\) \|\| '#b7aa99'/);
 });
 
 test("colour editor validates, previews, edits, and persists mappings without replacing variants", () => {
   assert.match(editor, /New colour hex code/);
   assert.match(editor, /Edit colour hex code/);
   assert.match(editor, /isHexColour\(newColourHex\)/);
-  assert.match(editor, /saveColourHex\(colour, newColourHex\.trim\(\)\)/);
-  assert.match(editor, /method: "PUT"/);
-  assert.match(editor, /colourSwatches: \{ \[normalizeColourSwatchName\(colour\)\]: hex\.toUpperCase\(\) \}/);
+  assert.match(editor, /colorHex: hex.toUpperCase\(\)/);
+  assert.match(editor, /colourRevision: editingRevision/);
+  assert.doesNotMatch(editor, /method: "PUT"/);
   assert.match(editor, /aria-label="New colour swatch"/);
   assert.match(editor, /aria-label=\{`Edit \$\{variant\.colour\} colour`\}/);
 });
@@ -31,8 +31,8 @@ test("new-colour editors expose synchronized hex input and protect failed persis
   assert.match(createEditor, /New colour swatch/);
   assert.match(createEditor, /isHexColour\(newColourHex\)/);
   assert.match(createEditor, /if \(addingColour\) return/);
-  assert.match(createEditor, /onRemoveColour\(addedId\)/);
-  assert.match(createEditor, /new colour was not kept/);
+  assert.match(createEditor, /onSetColourHex\(addedId/);
+  assert.doesNotMatch(createEditor, /api\/admin\/colour-swatches/);
   assert.match(createEditor, /disabled=\{addingColour\}/);
 });
 
