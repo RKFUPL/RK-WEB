@@ -1,13 +1,16 @@
 import unittest
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from flask import Flask
 from flask_jwt_extended import JWTManager, create_access_token
+from mongomock.filtering import filter_applies
 
 from app.blueprints.admin.routes import admin_bp
 from app.catalog import product_view
 from bson import ObjectId
+from pymongo.results import UpdateResult
 from app.blueprints.staff.routes import (
     _customer_scope,
     _document_view,
@@ -47,10 +50,13 @@ class MutableCollection:
         return None
 
     def update_one(self, query, update):
-        if query.get("_id") == self.document.get("_id"):
+        matched = filter_applies(query, self.document)
+        before = deepcopy(self.document)
+        if matched:
             self.document.update(update.get("$set", {}))
             for key in update.get("$unset", {}):
                 self.document.pop(key, None)
+        return UpdateResult({"n": int(matched), "nModified": int(self.document != before)}, acknowledged=True)
 
     def insert_one(self, document):
         self.document = document
@@ -186,7 +192,7 @@ class EndpointAuthorizationTests(unittest.TestCase):
     def test_staff_media_preview_is_authorized_and_bound_to_product_relationship(self):
         product_id = ObjectId()
         relationship_id = "b" * 32
-        permalink = "https://workdrive.zoho.in/file/red-1"
+        permalink = "https://workdrive.zoho.in/file/red1"
         document = {"_id": product_id, "catalogMedia": [{"id": relationship_id, "provider": "zoho_workdrive", "permalink": permalink}]}
         database = ProductDatabase(document)
         admin = {"_id": ObjectId(), "role": "admin", "isActive": True, "permissions": ["*"]}
@@ -195,7 +201,7 @@ class EndpointAuthorizationTests(unittest.TestCase):
         with patch("app.rbac.current_user", return_value=admin), \
              patch("app.blueprints.staff.routes.current_user", return_value=admin), \
              patch("app.blueprints.staff.routes.database", return_value=database), \
-             patch("app.blueprints.staff.routes.download_file", return_value=WorkDriveDownload(upstream, "red-1")) as download:
+             patch("app.blueprints.staff.routes.download_file", return_value=WorkDriveDownload(upstream, "red1")) as download:
             response = self.client.get(f"/api/staff/products/{product_id}/media/{relationship_id}", headers=self.headers)
             missing = self.client.get(f"/api/staff/products/{product_id}/media/{'c' * 32}", headers=self.headers)
 
@@ -386,6 +392,7 @@ class EndpointAuthorizationTests(unittest.TestCase):
         products = SimpleNamespace(
             find_one=MagicMock(return_value=None),
             insert_one=MagicMock(return_value=SimpleNamespace(inserted_id=product_id)),
+            update_one=MagicMock(return_value=UpdateResult({"n": 1, "nModified": 1}, acknowledged=True)),
         )
         collections = SimpleNamespace(
             find=MagicMock(side_effect=[[selected_collection], []]),
@@ -394,13 +401,14 @@ class EndpointAuthorizationTests(unittest.TestCase):
         database = SimpleNamespace(products=products, collections=collections)
         payload = {"name": "Perspire", "sku": "PER-01", "price": 12500, "stock": 1, "status": "active", "availability": "in_stock", "collectionId": str(collection_id)}
 
-        with patch("app.rbac.current_user", return_value=admin), patch("app.blueprints.staff.routes.current_user", return_value=admin), patch("app.blueprints.staff.routes.database", return_value=database), patch("app.blueprints.staff.routes.sync_product_variants", side_effect=lambda _db, document: document):
+        with patch("app.rbac.current_user", return_value=admin), patch("app.blueprints.staff.routes.current_user", return_value=admin), patch("app.blueprints.staff.routes.database", return_value=database), patch("app.blueprints.staff.routes.sync_product_variants", side_effect=lambda _db, document: {**document, "variants": []}):
             response = self.client.post("/api/staff/resources/products", json=payload, headers=self.headers)
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.get_json()["item"]["collections"], ["Hastakala"])
         reference = collections.update_one.call_args.args[1]["$push"]["productRefs"]
         self.assertEqual(reference["productId"], product_id)
+        products.update_one.assert_called_once_with({"_id": product_id}, {"$set": {"variants": []}})
 
     def test_product_creation_rejects_unknown_collection_before_insert(self):
         admin = {"_id": ObjectId(), "role": "admin", "isActive": True}
